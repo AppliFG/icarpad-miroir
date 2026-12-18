@@ -1,0 +1,85 @@
+name: ICARPAD
+options:
+  bundleIdPrefix: fr.chris.icarpad
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    ENABLE_BITCODE: "NO"
+targets:
+  # Application iPad : affiche l'écran de l'iPhone
+  Recepteur:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [Recepteur, Commun]
+    settings:
+      base:
+        PRODUCT_NAME: ICARPAD
+        PRODUCT_BUNDLE_IDENTIFIER: fr.chris.icarpad.ecran
+        TARGETED_DEVICE_FAMILY: "2"
+    info:
+      path: Recepteur/Info.plist
+      properties:
+        CFBundleDisplayName: ICARPAD
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+        NSLocalNetworkUsageDescription: ICARPAD se connecte à l'iPhone pour afficher son écran.
+        NSBonjourServices: [_icarpad._tcp]
+
+  # Application iPhone : lance la diffusion de l'écran
+  Emetteur:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [Emetteur, Commun]
+    dependencies:
+      - target: Diffusion
+    settings:
+      base:
+        PRODUCT_NAME: ICARPADEnvoi
+        PRODUCT_BUNDLE_IDENTIFIER: fr.chris.icarpad.envoi
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Emetteur/Info.plist
+      properties:
+        CFBundleDisplayName: ICARPAD Envoi
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: ICARPAD envoie l'écran de l'iPhone à l'iPad sur le réseau local.
+        NSBonjourServices: [_icarpad._tcp]
+
+  # Extension de diffusion (ReplayKit) : capture tout l'écran de l'iPhone
+  Diffusion:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [Diffusion, Commun]
+    settings:
+      base:
+        PRODUCT_NAME: Diffusion
+        PRODUCT_BUNDLE_IDENTIFIER: fr.chris.icarpad.envoi.Diffusion
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Diffusion/Info.plist
+      properties:
+        CFBundleDisplayName: ICARPAD
+        NSLocalNetworkUsageDescription: ICARPAD envoie l'écran de l'iPhone à l'iPad sur le réseau local.
+        NSBonjourServices: [_icarpad._tcp]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer

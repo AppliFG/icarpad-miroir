@@ -1,0 +1,42 @@
+name: Compiler les applis
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  compiler:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Compiler (sans signature : Sideloadly signe à l'installation)
+        run: |
+          set -o pipefail
+          for cible in Recepteur Emetteur; do
+            xcodebuild -project ICARPAD.xcodeproj -target "$cible" -configuration Release -sdk iphoneos \
+              SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build | tail -n 40
+          done
+
+      - name: Fabriquer les fichiers .ipa
+        run: |
+          set -e
+          mkdir -p sortie
+          for paire in "ICARPAD:ICARPAD-iPad" "ICARPADEnvoi:ICARPAD-Envoi-iPhone"; do
+            app="${paire%%:*}"; nom="${paire##*:}"
+            rm -rf Payload && mkdir Payload
+            cp -R "build/Release-iphoneos/$app.app" Payload/
+            zip -qry "sortie/$nom.ipa" Payload
+          done
+          ls -l sortie
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ICARPAD-ipa
+          path: sortie/*.ipa
