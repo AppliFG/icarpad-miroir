@@ -271,7 +271,11 @@ struct VueVideo: UIViewRepresentable {
             guard let vue = vue else { return }
             recepteur?.pleinEcran = vue.basculerCadrage()
         }
-        vue.surChangementZoom = { [weak recepteur] plein in recepteur?.pleinEcran = plein }
+        vue.surChangementZoom = { [weak recepteur] plein in
+            DispatchQueue.main.async {
+                if let r = recepteur, r.pleinEcran != plein { r.pleinEcran = plein }
+            }
+        }
         recepteur.surOrientation = { [weak vue] o in
             vue?.orientation = o
             vue?.setNeedsLayout()
