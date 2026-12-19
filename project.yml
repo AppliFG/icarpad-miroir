@@ -18,10 +18,11 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "15.0"
-    sources: [Recepteur, Commun]
+    sources: [Recepteur, Commun, Icone]
     settings:
       base:
         PRODUCT_NAME: ICARPAD
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: fr.chris.icarpad.ecran
         TARGETED_DEVICE_FAMILY: "2"
     info:
@@ -45,12 +46,13 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "15.0"
-    sources: [Emetteur, Commun]
+    sources: [Emetteur, Commun, Icone]
     dependencies:
       - target: Diffusion
     settings:
       base:
         PRODUCT_NAME: ICARPADEnvoi
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: fr.chris.icarpad.envoi
         TARGETED_DEVICE_FAMILY: "1"
     info:
