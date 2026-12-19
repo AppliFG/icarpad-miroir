@@ -23,6 +23,11 @@ class SampleHandler: RPBroadcastSampleHandler {
         serveur.demarrer()
     }
 
+    // Écran de l'iPhone éteint puis rallumé : on repart d'une image complète
+    override func broadcastResumed() {
+        encodeur?.demanderImageCle()
+    }
+
     override func broadcastFinished() {
         serveur?.arreter()
         encodeur?.arreter()
