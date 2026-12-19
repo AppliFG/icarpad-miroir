@@ -15,7 +15,7 @@ struct RecepteurApp: App {
                     VStack(spacing: 14) {
                         Text("ICARPAD").font(.system(size: 54, weight: .bold))
                         Text(recepteur.etat).font(.title3).foregroundColor(.gray)
-                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.")
+                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.\nÉcarte deux doigts pour remplir l'écran, rapproche-les pour voir l'image entière.")
                             .font(.body).foregroundColor(.gray).multilineTextAlignment(.center)
                             .frame(maxWidth: 520)
                     }
@@ -237,6 +237,21 @@ final class VueCalque: UIView {
         let double = UITapGestureRecognizer(target: self, action: #selector(tournerDUnQuart))
         double.numberOfTapsRequired = 2
         addGestureRecognizer(double)
+        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pincer(_:))))
+    }
+
+    /// Écarter deux doigts : « Remplir » (plein écran, bords coupés).
+    /// Rapprocher deux doigts : « Adapter » (image entière, bandes noires). Le choix est retenu.
+    private var remplir = UserDefaults.standard.bool(forKey: "modeRemplir")
+
+    @objc private func pincer(_ geste: UIPinchGestureRecognizer) {
+        guard geste.state == .ended else { return }
+        let voulu = geste.scale > 1
+        if voulu != remplir {
+            remplir = voulu
+            UserDefaults.standard.set(remplir, forKey: "modeRemplir")
+            setNeedsLayout()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -261,6 +276,7 @@ final class VueCalque: UIView {
         default: quarts = 0
         }
         quarts = (quarts + correction) % 4
+        calque.videoGravity = remplir ? .resizeAspectFill : .resizeAspect
         let couche = quarts % 2 == 1
         calque.setAffineTransform(.identity)
         calque.bounds = couche ? CGRect(x: 0, y: 0, width: bounds.height, height: bounds.width) : bounds
