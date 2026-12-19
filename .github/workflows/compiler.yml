@@ -15,7 +15,7 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Compiler (sans signature : Sideloadly signe à l'installation)
+      - name: "Compiler sans signature (Sideloadly signe à l'installation)"
         run: |
           set -o pipefail
           for cible in Recepteur Emetteur; do
