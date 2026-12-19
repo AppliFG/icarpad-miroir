@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   compiler:
     runs-on: macos-15
@@ -35,8 +38,17 @@ jobs:
             zip -qry "sortie/$nom.ipa" Payload
           done
           ls -l sortie
+          for f in sortie/*.ipa; do echo "== $f"; unzip -l "$f" | grep -E 'Info.plist$|appex/[^/]+$'; done
 
       - uses: actions/upload-artifact@v4
         with:
           name: ICARPAD-ipa
           path: sortie/*.ipa
+
+      - name: Publier les .ipa (page Releases du dépôt)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          gh release create "$tag" sortie/*.ipa --title "ICARPAD $tag" \
+            --notes "Applis non signées : installer avec Sideloadly (ICARPAD-iPad.ipa sur l'iPad, ICARPAD-Envoi-iPhone.ipa sur l'iPhone)."
