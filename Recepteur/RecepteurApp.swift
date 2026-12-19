@@ -11,6 +11,21 @@ struct RecepteurApp: App {
             ZStack {
                 Color.black.ignoresSafeArea()
                 VueVideo(recepteur: recepteur).ignoresSafeArea()
+                if recepteur.aDejaRecu {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Button(action: { recepteur.basculerCadrage?() }) {
+                                Text(recepteur.pleinEcran ? "Image entière" : "Plein écran")
+                                    .font(.headline).foregroundColor(.white)
+                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                                    .background(Color.black.opacity(0.55)).cornerRadius(12)
+                            }
+                            .padding(16)
+                        }
+                    }
+                }
                 if !recepteur.recoitImages && recepteur.aDejaRecu {
                     // L'iPhone s'est mis en veille : on garde la dernière image à l'écran
                     VStack {
@@ -25,7 +40,7 @@ struct RecepteurApp: App {
                     VStack(spacing: 14) {
                         Text("ICARPAD").font(.system(size: 54, weight: .bold))
                         Text(recepteur.etat).font(.title3).foregroundColor(.gray)
-                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.\nÉcarte deux doigts pour agrandir l'image, rapproche-les pour la voir entière.")
+                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.\nBouton en bas à droite : plein écran ou image entière. Tu peux aussi pincer pour régler entre les deux.")
                             .font(.body).foregroundColor(.gray).multilineTextAlignment(.center)
                             .frame(maxWidth: 520)
                     }
@@ -50,6 +65,9 @@ final class Recepteur: ObservableObject {
 
     let affichage = AVSampleBufferDisplayLayer()
     var surOrientation: ((UInt8) -> Void)?
+    var surTailleVideo: ((CGSize) -> Void)?
+    var basculerCadrage: (() -> Void)?
+    @Published var pleinEcran = false
 
     private let file = DispatchQueue(label: "icarpad.reception")
     private var connexion: NWConnection?
@@ -182,6 +200,11 @@ final class Recepteur: ObservableObject {
                 }
             }
             format = nouveau
+            if let f = nouveau {
+                let d = CMVideoFormatDescriptionGetDimensions(f)
+                let taille = CGSize(width: CGFloat(d.width), height: CGFloat(d.height))
+                DispatchQueue.main.async { self.surTailleVideo?(taille) }
+            }
 
         case Protocole.typeImage:
             guard let format = format, contenu.count > 2 else { return }
@@ -240,6 +263,15 @@ struct VueVideo: UIViewRepresentable {
         vue.clipsToBounds = true
         vue.calque = recepteur.affichage
         vue.layer.addSublayer(recepteur.affichage)
+        recepteur.surTailleVideo = { [weak vue] t in
+            vue?.tailleVideo = t
+            vue?.setNeedsLayout()
+        }
+        recepteur.basculerCadrage = { [weak vue, weak recepteur] in
+            guard let vue = vue else { return }
+            recepteur?.pleinEcran = vue.basculerCadrage()
+        }
+        vue.surChangementZoom = { [weak recepteur] plein in recepteur?.pleinEcran = plein }
         recepteur.surOrientation = { [weak vue] o in
             vue?.orientation = o
             vue?.setNeedsLayout()
@@ -278,7 +310,7 @@ final class VueCalque: UIView {
         case .began:
             zoomAuDebut = zoom
         case .changed:
-            zoom = min(3, max(1, zoomAuDebut * geste.scale))
+            zoom = max(1, zoomAuDebut * geste.scale)   // limité au plein écran dans layoutSubviews
             setNeedsLayout()
             layoutIfNeeded()
         case .ended, .cancelled:
@@ -293,6 +325,20 @@ final class VueCalque: UIView {
         correction = (correction + 1) % 4
         UserDefaults.standard.set(correction, forKey: "correctionRotation")
         setNeedsLayout()
+    }
+
+    /// Taille de l'image reçue (en pixels, avant rotation)
+    var tailleVideo: CGSize = .zero
+    var surChangementZoom: ((Bool) -> Void)?
+    private var zoomPleinEcran: CGFloat = 1
+
+    /// Bouton : passe de l'image entière au plein écran et inversement. Renvoie vrai si plein écran.
+    func basculerCadrage() -> Bool {
+        let plein = zoom < zoomPleinEcran - 0.01
+        zoom = plein ? zoomPleinEcran : 1
+        UserDefaults.standard.set(Double(zoom), forKey: "zoomImage")
+        setNeedsLayout()
+        return plein
     }
 
     override func layoutSubviews() {
@@ -310,10 +356,24 @@ final class VueCalque: UIView {
         }
         quarts = (quarts + correction) % 4
         let couche = quarts % 2 == 1
+        // Zone disponible, vue dans le sens de l'image
+        let zone = couche ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+
+        // Zoom qui remplit tout l'écran sans déformation (calculé avec la vraie taille de l'image)
+        if tailleVideo.width > 0, tailleVideo.height > 0, zone.width > 0, zone.height > 0 {
+            let rapport = tailleVideo.width / tailleVideo.height
+            let largeurEntiere = min(zone.width, zone.height * rapport)
+            let hauteurEntiere = largeurEntiere / rapport
+            zoomPleinEcran = max(zone.width / largeurEntiere, zone.height / hauteurEntiere)
+        }
+        zoom = min(max(zoom, 1), max(zoomPleinEcran, 1))
+        surChangementZoom?(zoom >= zoomPleinEcran - 0.01 && zoomPleinEcran > 1.01)
+
+        // On agrandit le calque lui-même (l'image reste nette) ; ce qui dépasse de l'écran est masqué
         calque.setAffineTransform(.identity)
-        calque.bounds = couche ? CGRect(x: 0, y: 0, width: bounds.height, height: bounds.width) : bounds
+        calque.bounds = CGRect(x: 0, y: 0, width: zone.width * zoom, height: zone.height * zoom)
         calque.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        calque.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(quarts) * .pi / 2).scaledBy(x: zoom, y: zoom))
+        calque.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(quarts) * .pi / 2))
         CATransaction.commit()
     }
 }
