@@ -276,6 +276,14 @@ final class VueCalque: UIView {
         }
     }
 
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func tournerDUnQuart() {
+        correction = (correction + 1) % 4
+        UserDefaults.standard.set(correction, forKey: "correctionRotation")
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let calque = calque else { return }
