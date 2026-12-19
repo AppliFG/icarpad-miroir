@@ -61,6 +61,7 @@ final class Recepteur: ObservableObject {
 
     init() {
         affichage.videoGravity = .resizeAspect
+        affichage.contentsScale = UIScreen.main.scale
         affichage.backgroundColor = UIColor.black.cgColor
     }
 
@@ -119,6 +120,7 @@ final class Recepteur: ObservableObject {
             switch etat {
             case .ready:
                 self.majEtat("iPhone trouvé · en attente de la diffusion")
+                self.envoyerTailleEcran(c)
                 self.lireEntete(c)
             case .failed, .cancelled, .waiting:
                 c.cancel()
@@ -131,6 +133,15 @@ final class Recepteur: ObservableObject {
             }
         }
         c.start(queue: file)
+    }
+
+    /// Donne à l'iPhone la taille réelle de l'écran de l'iPad (2048 × 1536 sur un iPad mini 4),
+    /// pour qu'il envoie l'image directement à la bonne résolution.
+    private func envoyerTailleEcran(_ c: NWConnection) {
+        let taille = UIScreen.main.nativeBounds.size
+        let l = Int(taille.width), h = Int(taille.height)
+        let contenu = Data([UInt8(l >> 8), UInt8(l & 0xFF), UInt8(h >> 8), UInt8(h & 0xFF)])
+        c.send(content: Protocole.message(type: Protocole.typeEcran, contenu: contenu), completion: .contentProcessed { _ in })
     }
 
     private func majEtat(_ texte: String) {

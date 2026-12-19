@@ -17,6 +17,7 @@ class SampleHandler: RPBroadcastSampleHandler {
         let encodeur = Encodeur()
         let serveur = Serveur(file: file)
         serveur.surNouveauClient = { [weak encodeur] in encodeur?.demanderImageCle() }
+        serveur.surTailleEcran = { [weak encodeur] cote in encodeur?.ajusterTaille(coteMax: cote) }
         encodeur.surMessage = { [weak serveur] message, estCle in serveur?.envoyer(message, estImageCle: estCle) }
         self.encodeur = encodeur
         self.serveur = serveur
@@ -59,8 +60,18 @@ final class Encodeur {
     private var forcerImageCle = true
     private let verrou = NSLock()
 
-    /// Plus grand côté de l'image envoyée, en pixels. Plus petit = plus fluide.
-    private let tailleMax = 1280
+    /// Plus grand côté de l'image envoyée, en pixels. Réglé sur l'écran de l'iPad dès qu'il se connecte
+    /// (2048 pour un iPad mini 4) : l'image arrive à la résolution exacte de l'iPad, sans agrandissement flou.
+    private var tailleMax = 2048
+
+    func ajusterTaille(coteMax: Int) {
+        let nouvelle = min(2560, max(960, coteMax))
+        verrou.lock()
+        let change = nouvelle != tailleMax
+        tailleMax = nouvelle
+        if change { largeurSource = 0 }   // la session sera recréée à la prochaine image
+        verrou.unlock()
+    }
 
     func demanderImageCle() {
         verrou.lock(); forcerImageCle = true; verrou.unlock()
@@ -77,7 +88,8 @@ final class Encodeur {
     func encoder(_ sampleBuffer: CMSampleBuffer, orientation: UInt8) {
         guard let image = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let l = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
-        if session == nil || l != largeurSource || h != hauteurSource {
+        verrou.lock(); let aRecreer = session == nil || l != largeurSource || h != hauteurSource; verrou.unlock()
+        if aRecreer {
             creerSession(largeur: l, hauteur: h)
         }
         guard let session = session else { return }
@@ -115,7 +127,9 @@ final class Encodeur {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Main_AutoLevel)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: 3_000_000 as CFNumber)
+        // Débit proportionnel au nombre de pixels : environ 6 Mbit/s pour 2048 × 942
+        let debit = min(10_000_000, max(3_000_000, l * h * 3))
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: debit as CFNumber)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 60 as CFNumber)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: 30 as CFNumber)
         VTCompressionSessionPrepareToEncodeFrames(session)
@@ -169,6 +183,7 @@ final class Encodeur {
 /// À la maison, sur le même Wi-Fi, l'iPad le trouve par Bonjour.
 final class Serveur {
     var surNouveauClient: (() -> Void)?
+    var surTailleEcran: ((Int) -> Void)?
 
     private let file: DispatchQueue
     private var ecouteur: NWListener?
@@ -218,12 +233,32 @@ final class Serveur {
             case .ready:
                 self.changerClient(true)
                 self.surNouveauClient?()
+                if let c = connexion { self.lire(c) }
             case .failed, .cancelled:
                 if self.client === connexion { self.client = nil; self.changerClient(false) }
             default: break
             }
         }
         connexion.start(queue: file)
+    }
+
+    /// Messages envoyés par l'iPad (pour l'instant : la taille de son écran)
+    private func lire(_ c: NWConnection) {
+        c.receive(minimumIncompleteLength: Protocole.tailleEntete, maximumLength: Protocole.tailleEntete) { [weak self] d, _, fini, erreur in
+            guard let self = self, erreur == nil, !fini, let d = d, d.count == Protocole.tailleEntete else { return }
+            let type = d[d.startIndex]
+            let longueur = Protocole.lireUInt32(d, 1)
+            guard longueur > 0, longueur < 1024 else { c.cancel(); return }
+            c.receive(minimumIncompleteLength: longueur, maximumLength: longueur) { contenu, _, fini2, erreur2 in
+                guard erreur2 == nil, let contenu = contenu, contenu.count == longueur else { return }
+                if type == Protocole.typeEcran, longueur >= 4 {
+                    let l = Protocole.lireUInt16(contenu, 0), h = Protocole.lireUInt16(contenu, 2)
+                    self.surTailleEcran?(max(l, h))
+                    self.surNouveauClient?()
+                }
+                if !fini2 { self.lire(c) }
+            }
+        }
     }
 
     private func changerClient(_ v: Bool) { verrou.lock(); _aUnClient = v; verrou.unlock() }

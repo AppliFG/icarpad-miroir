@@ -5,6 +5,7 @@ import Foundation
 ///
 /// - type 1 (format) : [taille SPS : 2 octets][SPS][taille PPS : 2 octets][PPS]
 /// - type 2 (image)  : [orientation : 1 octet][image clé : 1 octet][données H.264 au format AVCC]
+/// - type 3 (écran, de l'iPad vers l'iPhone) : [largeur : 2 octets][hauteur : 2 octets] en pixels réels
 enum Protocole {
     static let port: UInt16 = 7777
     static let serviceBonjour = "_icarpad._tcp"
@@ -13,6 +14,7 @@ enum Protocole {
 
     static let typeFormat: UInt8 = 1
     static let typeImage: UInt8 = 2
+    static let typeEcran: UInt8 = 3
     static let tailleEntete = 5
 
     static func message(type: UInt8, contenu: Data) -> Data {
