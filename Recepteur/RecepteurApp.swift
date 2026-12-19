@@ -17,7 +17,7 @@ struct RecepteurApp: App {
                         HStack {
                             Spacer()
                             Button(action: { recepteur.basculerCadrage?() }) {
-                                Text(recepteur.pleinEcran ? "Image entière" : "Plein écran")
+                                Text(recepteur.libelleCadrage)
                                     .font(.headline).foregroundColor(.white)
                                     .padding(.horizontal, 16).padding(.vertical, 10)
                                     .background(Color.black.opacity(0.55)).cornerRadius(12)
@@ -40,7 +40,7 @@ struct RecepteurApp: App {
                     VStack(spacing: 14) {
                         Text("ICARPAD").font(.system(size: 54, weight: .bold))
                         Text(recepteur.etat).font(.title3).foregroundColor(.gray)
-                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.\nBouton en bas à droite : plein écran ou image entière. Tu peux aussi pincer pour régler entre les deux.")
+                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.\nBouton en bas à droite : image entière, équilibré ou plein écran. Tu peux aussi pincer pour régler entre les deux.")
                             .font(.body).foregroundColor(.gray).multilineTextAlignment(.center)
                             .frame(maxWidth: 520)
                     }
@@ -67,7 +67,7 @@ final class Recepteur: ObservableObject {
     var surOrientation: ((UInt8) -> Void)?
     var surTailleVideo: ((CGSize) -> Void)?
     var basculerCadrage: (() -> Void)?
-    @Published var pleinEcran = false
+    @Published var libelleCadrage = "Équilibré"
 
     private let file = DispatchQueue(label: "icarpad.reception")
     private var connexion: NWConnection?
@@ -269,11 +269,11 @@ struct VueVideo: UIViewRepresentable {
         }
         recepteur.basculerCadrage = { [weak vue, weak recepteur] in
             guard let vue = vue else { return }
-            recepteur?.pleinEcran = vue.basculerCadrage()
+            recepteur?.libelleCadrage = vue.basculerCadrage()
         }
-        vue.surChangementZoom = { [weak recepteur] plein in
+        vue.surChangementZoom = { [weak recepteur] libelle in
             DispatchQueue.main.async {
-                if let r = recepteur, r.pleinEcran != plein { r.pleinEcran = plein }
+                if let r = recepteur, r.libelleCadrage != libelle { r.libelleCadrage = libelle }
             }
         }
         recepteur.surOrientation = { [weak vue] o in
@@ -333,16 +333,28 @@ final class VueCalque: UIView {
 
     /// Taille de l'image reçue (en pixels, avant rotation)
     var tailleVideo: CGSize = .zero
-    var surChangementZoom: ((Bool) -> Void)?
+    var surChangementZoom: ((String) -> Void)?
     private var zoomPleinEcran: CGFloat = 1
 
-    /// Bouton : passe de l'image entière au plein écran et inversement. Renvoie vrai si plein écran.
-    func basculerCadrage() -> Bool {
-        let plein = zoom < zoomPleinEcran - 0.01
-        zoom = plein ? zoomPleinEcran : 1
+    /// Bouton : Image entière → Équilibré → Plein écran → Image entière…
+    /// « Équilibré » partage la différence : un peu de bandes noires, un peu de bords coupés.
+    /// Renvoie le nom du mode suivant, affiché sur le bouton.
+    func basculerCadrage() -> String {
+        let equilibre = sqrt(zoomPleinEcran)
+        if zoom < equilibre - 0.01 { zoom = equilibre }
+        else if zoom < zoomPleinEcran - 0.01 { zoom = zoomPleinEcran }
+        else { zoom = 1 }
         UserDefaults.standard.set(Double(zoom), forKey: "zoomImage")
         setNeedsLayout()
-        return plein
+        return nomModeSuivant()
+    }
+
+    func nomModeSuivant() -> String {
+        let equilibre = sqrt(zoomPleinEcran)
+        if zoomPleinEcran <= 1.01 { return "Image entière" }
+        if zoom < equilibre - 0.01 { return "Équilibré" }
+        if zoom < zoomPleinEcran - 0.01 { return "Plein écran" }
+        return "Image entière"
     }
 
     override func layoutSubviews() {
@@ -371,7 +383,7 @@ final class VueCalque: UIView {
             zoomPleinEcran = max(zone.width / largeurEntiere, zone.height / hauteurEntiere)
         }
         zoom = min(max(zoom, 1), max(zoomPleinEcran, 1))
-        surChangementZoom?(zoom >= zoomPleinEcran - 0.01 && zoomPleinEcran > 1.01)
+        surChangementZoom?(nomModeSuivant())
 
         // On agrandit le calque lui-même (l'image reste nette) ; ce qui dépasse de l'écran est masqué
         calque.setAffineTransform(.identity)
