@@ -15,7 +15,7 @@ struct RecepteurApp: App {
                     VStack(spacing: 14) {
                         Text("ICARPAD").font(.system(size: 54, weight: .bold))
                         Text(recepteur.etat).font(.title3).foregroundColor(.gray)
-                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.")
+                        Text("Sur l'iPhone : partage de connexion activé, puis ICARPAD Envoi › bouton rond › Commencer la diffusion.\nImage dans le mauvais sens : touche deux fois l'écran pour la tourner.")
                             .font(.body).foregroundColor(.gray).multilineTextAlignment(.center)
                             .frame(maxWidth: 520)
                     }
@@ -229,24 +229,43 @@ final class VueCalque: UIView {
     var calque: AVSampleBufferDisplayLayer?
     /// Valeur CGImagePropertyOrientation envoyée par ReplayKit (1 = droit, 3 = retourné, 6 / 8 = couché)
     var orientation: UInt8 = 1
+    /// Quarts de tour ajoutés à la main (double toucher sur l'écran), gardés en mémoire
+    private var correction = UserDefaults.standard.integer(forKey: "correctionRotation")
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let double = UITapGestureRecognizer(target: self, action: #selector(tournerDUnQuart))
+        double.numberOfTapsRequired = 2
+        addGestureRecognizer(double)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func tournerDUnQuart() {
+        correction = (correction + 1) % 4
+        UserDefaults.standard.set(correction, forKey: "correctionRotation")
+        setNeedsLayout()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let calque = calque else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let angle: CGFloat
+        // Quarts de tour (sens horaire) pour remettre l'image droite
+        var quarts: Int
         switch orientation {
-        case 6: angle = .pi / 2
-        case 8: angle = -.pi / 2
-        case 3: angle = .pi
-        default: angle = 0
+        case 6: quarts = 3   // iPhone couché : image à tourner d'un quart de tour vers la gauche
+        case 8: quarts = 1   // iPhone couché dans l'autre sens : un quart de tour vers la droite
+        case 3: quarts = 2
+        default: quarts = 0
         }
-        let couche = orientation == 6 || orientation == 8
+        quarts = (quarts + correction) % 4
+        let couche = quarts % 2 == 1
         calque.setAffineTransform(.identity)
         calque.bounds = couche ? CGRect(x: 0, y: 0, width: bounds.height, height: bounds.width) : bounds
         calque.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        calque.setAffineTransform(CGAffineTransform(rotationAngle: angle))
+        calque.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(quarts) * .pi / 2))
         CATransaction.commit()
     }
 }
